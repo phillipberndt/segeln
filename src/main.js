@@ -202,11 +202,11 @@ function showMarkers(ship, moves) {
     const [c, r] = m.target, p = center(c, r);
     const home = m.legal && (ship.passed || passesChannel(ship.pos, m.path)) && grid[r][c] === 'S';
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, home ? 0.48 : 0.42, 40), new THREE.MeshBasicMaterial({
-      color: m.legal ? (home ? 0xffc93c : ship.color) : 0xff5c5c,
-      transparent: true, opacity: m.legal ? 1 : 0.65, depthWrite: false,
+      color: m.legal && home ? 0xffc93c : ship.color,
+      transparent: true, opacity: m.legal ? 1 : 0.35, depthWrite: false,
     }));
     const disc = new THREE.Mesh(new THREE.CircleGeometry(0.28, 32), new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: m.legal ? 0.75 : 0.3, depthWrite: false,
+      color: 0xffffff, transparent: true, opacity: m.legal ? 0.75 : 0.15, depthWrite: false,
     }));
     for (const o of [ring, disc]) {
       o.rotation.x = -Math.PI / 2; o.position.set(p.x, 0.24, p.z);
@@ -219,7 +219,7 @@ function showMarkers(ship, moves) {
       line.computeLineDistances(); markers.add(line);
     } else {
       const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([center(...ship.pos).setY(0.21), p.clone().setY(0.21)]),
-        new THREE.LineDashedMaterial({ color: 0xff5c5c, dashSize: 0.15, gapSize: 0.1, transparent: true, opacity: 0.65 }));
+        new THREE.LineDashedMaterial({ color: ship.color, dashSize: 0.15, gapSize: 0.1, transparent: true, opacity: 0.35 }));
       line.computeLineDistances(); markers.add(line);
     }
   }
