@@ -201,18 +201,25 @@ function showMarkers(ship, moves) {
   for (const m of moves) {
     const [c, r] = m.target, p = center(c, r);
     const home = m.legal && (ship.passed || passesChannel(ship.pos, m.path)) && grid[r][c] === 'S';
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, home ? 0.48 : 0.42, 40), new THREE.MeshBasicMaterial({
+      color: m.legal ? (home ? 0xffc93c : ship.color) : 0xff5c5c,
+      transparent: true, opacity: m.legal ? 1 : 0.65, depthWrite: false,
+    }));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.28, 32), new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: m.legal ? 0.75 : 0.3, depthWrite: false,
+    }));
+    for (const o of [ring, disc]) {
+      o.rotation.x = -Math.PI / 2; o.position.set(p.x, 0.24, p.z);
+      if (m.legal) o.userData.pulse = true;
+      markers.add(o);
+    }
     if (m.legal) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, home ? 0.48 : 0.42, 40), new THREE.MeshBasicMaterial({ color: home ? 0xffc93c : ship.color, transparent: true, depthWrite: false }));
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.28, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false }));
-      for (const o of [ring, disc]) { o.rotation.x = -Math.PI / 2; o.position.set(p.x, 0.24, p.z); o.userData.pulse = true; markers.add(o); }
       const pts = world.route(ship.pos, m.path, others(ship)).map(v => v.clone().setY(0.22));
       const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.15, gapSize: 0.1, transparent: true, opacity: 0.8 }));
       line.computeLineDistances(); markers.add(line);
-    } else if (r >= 0 && r < grid.length && c >= 0 && c < grid[0].length && grid[r][c] !== '#') {
-      const sq = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ color: 0xff2b2b, transparent: true, opacity: 0.45, depthWrite: false }));
-      sq.rotation.x = -Math.PI / 2; sq.position.set(p.x, 0.23, p.z); markers.add(sq);
+    } else {
       const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([center(...ship.pos).setY(0.21), p.clone().setY(0.21)]),
-        new THREE.LineDashedMaterial({ color: 0xff1a1a, dashSize: 0.15, gapSize: 0.1, transparent: true, opacity: 0.9 }));
+        new THREE.LineDashedMaterial({ color: 0xff5c5c, dashSize: 0.15, gapSize: 0.1, transparent: true, opacity: 0.65 }));
       line.computeLineDistances(); markers.add(line);
     }
   }
@@ -329,7 +336,14 @@ async function turn(ship) {
     return;
   }
   const moves = movesFor(grid, state.ships, ship, state.wind);
-  if (!moves.some(m => m.legal)) return crash(ship);
+  if (!moves.some(m => m.legal)) {
+    state.moves = moves; state.overview = false;
+    showMarkers(ship, moves); frameMoves(ship, moves);
+    await anim(0.5, k => { world.gridMat.opacity = 0.35 * k; });
+    await wait(2.5);
+    markers.clear(); world.gridMat.opacity = 0;
+    return crash(ship);
+  }
   state.moves = moves; state.overview = false;
   showMarkers(ship, moves); frameMoves(ship, moves);
   world.gridMat.opacity = 0;
