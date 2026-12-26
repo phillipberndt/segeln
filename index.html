@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#2a8fc9">
+<title>Sailing</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<script>
+  // Title and install name follow the browser language, like the rest of the game (src/i18n.js).
+  (() => {
+    const names = { en: 'Sailing', de: 'Segler ahoi!', fr: 'Ohé, marins !' };
+    const lang = (navigator.languages || [navigator.language]).map(l => l.slice(0, 2).toLowerCase()).find(l => names[l]) || 'en';
+    document.title = names[lang];
+    document.write(`<link rel="manifest" href="manifest.${lang}.webmanifest"><meta name="apple-mobile-web-app-title" content="${names[lang]}">`);
+  })();
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd0f5; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .hud { position: fixed; left: 0; right: 0; top: 0; padding: max(10px, env(safe-area-inset-top)) 12px 0; display: flex; align-items: center; gap: 10px; pointer-events: none; }
+  .chip { display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 999px; background: rgba(255,255,255,.88); box-shadow: 0 4px 14px rgba(0,40,80,.18); font-weight: 700; color: #123; }
+  .chip .dot { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+  .spacer { flex: 1; }
+  .btn { pointer-events: auto; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.88); box-shadow: 0 4px 14px rgba(0,40,80,.18); font-size: 20px; display: grid; place-items: center; }
+  .compass { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,.88); box-shadow: 0 4px 14px rgba(0,40,80,.18); display: grid; place-items: center; }
+  .compass svg { transition: transform .8s cubic-bezier(.3,1.4,.5,1), opacity .5s; }
+  .banner { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -10px) scale(.9); opacity: 0; transition: .35s cubic-bezier(.3,1.5,.5,1); pointer-events: none;
+    padding: 14px 24px; border-radius: 18px; background: rgba(255,255,255,.93); box-shadow: 0 10px 30px rgba(0,40,80,.25); text-align: center; color: #123; white-space: nowrap; }
+  .banner.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  .banner b { display: block; font-size: 24px; } .banner span { font-size: 15px; color: #456; }
+  .hint { position: fixed; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom)); text-align: center; color: #fff; font-weight: 600; text-shadow: 0 1px 4px rgba(0,30,60,.6); pointer-events: none; transition: opacity .3s; }
+  .overlay { position: fixed; inset: 0; display: grid; place-items: center; background: linear-gradient(180deg, rgba(20,110,170,.25), rgba(10,60,110,.6)); }
+  .card { background: rgba(255,255,255,.95); border-radius: 26px; padding: 28px 26px; text-align: center; box-shadow: 0 20px 50px rgba(0,30,70,.35); max-width: 320px; }
+  .card h1 { margin: 0 0 4px; font-size: 40px; letter-spacing: .5px; color: #0d4f7d; } .card p { margin: 0 0 20px; color: #456; }
+  .card .row { display: flex; gap: 8px; justify-content: center; margin-bottom: 16px; }
+  .card button.n { width: 46px; height: 46px; border-radius: 14px; border: 2px solid #cfe3f1; background: #fff; font-size: 18px; font-weight: 700; color: #0d4f7d; }
+  .card button.n.on { background: #1d7fe0; border-color: #1d7fe0; color: #fff; }
+  .card button.go { width: 100%; padding: 14px; border: 0; border-radius: 16px; background: linear-gradient(#ffb02e, #f77f00); color: #fff; font-size: 20px; font-weight: 800; box-shadow: 0 6px 0 #c65f00; }
+  .card .label { font-size: 13px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #6a8499; margin: 4px 0 8px; }
+  .card button.n:disabled { opacity: .3; }
+  .card .row { flex-wrap: nowrap; gap: 6px; } .card button.n { width: 38px; height: 42px; }
+  .tag { font-size: 11px; font-weight: 800; color: #fff; background: #6a8499; border-radius: 6px; padding: 2px 5px; margin-left: -2px; }
+  .loading { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: linear-gradient(180deg, #8fd0f5, #2a8fc9); transition: opacity .5s; }
+  .loading.done { opacity: 0; pointer-events: none; }
+  .loading .boat { animation: bob 1.6s ease-in-out infinite; transform-origin: 50% 80%; }
+  .loading .wave { animation: drift 2.4s linear infinite; }
+  .loading p { margin: 14px 0 0; text-align: center; color: #fff; font-weight: 700; letter-spacing: .5px; text-shadow: 0 1px 4px rgba(0,30,60,.4); }
+  @keyframes bob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-5px) rotate(4deg); } }
+  @keyframes drift { from { transform: translateX(0); } to { transform: translateX(-40px); } }
+  .card .row2 { display: flex; gap: 10px; } .card .row2 button { flex: 1; }
+  .card button.plain { padding: 14px; border: 2px solid #cfe3f1; border-radius: 16px; background: #fff; color: #0d4f7d; font-size: 18px; font-weight: 700; }
+  .card ol { text-align: left; font-size: 18px; color: #123; padding-left: 26px; }
+</style>
+</head>
+<body>
+<div class="loading" id="loading"><div>
+  <svg width="120" height="110" viewBox="0 0 120 110">
+    <g class="boat"><path d="M58 10 V70 H96 Z" fill="#fff"/><path d="M53 20 V70 H26 Z" fill="#eaf2fa"/><path d="M55 8 V74" stroke="#334" stroke-width="2.5"/>
+      <path d="M18 74 H100 L88 88 H30 Z" fill="#e63946"/></g>
+    <g class="wave" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".85">
+      <path d="M0 96 q10 -8 20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0"/></g>
+  </svg>
+  <p id="loadingName"></p>
+</div></div>
+<script>document.getElementById('loadingName').textContent = document.title;</script>
+<div class="hud">
+  <div class="chip" id="who"><div class="dot" id="whoDot"></div><span id="whoName" data-t="title">Sailing</span><span class="tag" id="whoTag" style="display:none" data-t="cpu">CPU</span></div>
+  <div class="spacer"></div>
+  <button class="btn" id="menu" data-t-title="menu" style="display:none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0d4f7d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg></button>
+  <button class="btn" id="overview" data-t-title="wholeLake"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0d4f7d" stroke-width="2.2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg></button>
+  <button class="btn" id="mute" data-t-title="sound"><svg id="soundIcon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0d4f7d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+  <div class="compass"><svg id="arrow" width="34" height="34" viewBox="-17 -17 34 34"><path d="M0 -15 L8 6 L0 2 L-8 6 Z" fill="#1d7fe0"/><circle r="2" fill="#123"/></svg></div>
+</div>
+<div class="banner" id="banner"><b id="bannerTitle"></b><span id="bannerText"></span></div>
+<div class="hint" id="hint"></div>
+<div class="overlay" id="start"><div class="card">
+  <h1 data-t="title"></h1><p data-t="intro"></p>
+  <div class="label" data-t="players"></div><div class="row" id="humans"></div>
+  <div class="label" data-t="cpus"></div><div class="row" id="cpus"></div>
+  <button class="go" id="go" data-t="setSail"></button>
+</div></div>
+<div class="overlay" id="leave" style="display:none"><div class="card"><h1 data-t="leaveTitle" style="font-size:28px"></h1><p data-t="leaveText"></p>
+  <div class="row2"><button class="plain" id="stay" data-t="stay"></button><button class="go" id="leaveYes" data-t="leaveYes"></button></div></div></div>
+<div class="overlay" id="end" style="display:none"><div class="card"><h1 data-t="finish"></h1><ol id="places"></ol><button class="go" onclick="location.reload()" data-t="again"></button></div></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
