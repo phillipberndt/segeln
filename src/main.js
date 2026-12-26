@@ -103,6 +103,82 @@ function compass(wind) {
 // ---------- game state ----------
 const state = { ships: [], wind: null, first: 0, places: [], pick: null, moves: [], overview: false };
 const random = Math.random;
+const SAVE_KEY = 'sailing.activeGame';
+const directions = new Set(['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW']);
+
+function validWind(wind) {
+  return wind === null || (directions.has(wind?.dir) && typeof wind.strong === 'boolean');
+}
+
+function loadGame() {
+  let raw;
+  try {
+    raw = localStorage.getItem(SAVE_KEY);
+  } catch (error) {
+    console.error('Could not read the saved game.', error);
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const saved = JSON.parse(raw), { humans, cpus, ships, progress } = saved;
+    const count = humans + cpus;
+    const validProgress = progress && ['round', 'wind', 'turns'].includes(progress.phase)
+      && Number.isInteger(progress.turnIndex) && progress.turnIndex >= 0 && progress.turnIndex <= count
+      && (progress.phase === 'round'
+        ? progress.turnIndex === 0 && progress.pendingRes === null
+        : progress.pendingRes && ['wind', 'same', 'lull'].includes(progress.pendingRes.kind)
+          && (progress.pendingRes.kind === 'lull'
+            ? progress.pendingRes.wind === null
+            : validWind(progress.pendingRes.wind) && progress.pendingRes.wind !== null)
+          && (progress.phase !== 'wind' || progress.turnIndex === 0));
+    const validShips = Array.isArray(ships) && ships.length === count && ships.every(ship =>
+      Array.isArray(ship.pos) && ship.pos.length === 2 && ship.pos.every(Number.isInteger)
+      && Array.isArray(ship.start) && ship.start.length === 2 && ship.start.every(Number.isInteger)
+      && [ship.x, ship.z, ship.heading].every(Number.isFinite)
+      && typeof ship.passed === 'boolean' && typeof ship.finished === 'boolean');
+    if (saved.version !== 1 || !Number.isInteger(humans) || !Number.isInteger(cpus)
+      || humans < 0 || cpus < 0 || count < 1 || count > 6 || !validShips
+      || !validWind(saved.wind) || !Number.isInteger(saved.first) || saved.first < 0 || saved.first >= count
+      || !Array.isArray(saved.places) || saved.places.some(i => !Number.isInteger(i) || i < 0 || i >= count)
+      || !validProgress) throw new Error('Saved game data is invalid.');
+    return saved;
+  } catch (error) {
+    console.warn('Discarding an invalid saved game.', error);
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch (storageError) {
+      console.error('Could not remove the invalid saved game.', storageError);
+    }
+    return null;
+  }
+}
+
+function saveGame(progress) {
+  const humans = state.ships.filter(ship => !ship.cpu).length;
+  const cpus = state.ships.length - humans;
+  const saved = {
+    version: 1, humans, cpus,
+    ships: state.ships.map(({ start, pos, x, z, passed, finished, boat }) => ({
+      start, pos, x, z, passed, finished, heading: boat.heading,
+    })),
+    wind: state.wind, first: state.first,
+    places: state.places.map(ship => state.ships.indexOf(ship)),
+    progress,
+  };
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
+  } catch (error) {
+    console.error('Could not save the game.', error);
+  }
+}
+
+function clearSavedGame() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch (error) {
+    console.error('Could not clear the saved game.', error);
+  }
+}
 
 /** Seats people first, then computer captains, one ship per harbour buoy. */
 function makeShips(humans, cpus) {
@@ -281,22 +357,40 @@ async function turn(ship) {
   }
 }
 
-async function play() {
+async function play(progress = { phase: 'round', turnIndex: 0, pendingRes: null }) {
+  saveGame(progress);
   wholeLake(); await wait(1.5);
   while (state.ships.some(s => !s.finished)) {
-    skip = false;
-    const n0 = state.ships.length; let fi = state.first; while (state.ships[fi].finished) fi = (fi + 1) % n0;
-    who(state.ships[fi]); frameShip(state.ships[fi]); await wait(0.9);
-    const res = state.forced ? state.forced.shift() : throwWind(random, state.wind);
-    if (state.forced && !state.forced.length) state.forced = null;
-    await windMoment(res);
+    if (progress.phase === 'round') {
+      skip = false;
+      const n0 = state.ships.length; let fi = state.first; while (state.ships[fi].finished) fi = (fi + 1) % n0;
+      who(state.ships[fi]); frameShip(state.ships[fi]); await wait(0.9);
+      const res = state.forced ? state.forced.shift() : throwWind(random, state.wind);
+      if (state.forced && !state.forced.length) state.forced = null;
+      progress = { phase: 'wind', turnIndex: 0, pendingRes: res };
+      saveGame(progress);
+    }
+    const res = progress.pendingRes;
+    if (progress.phase === 'wind') {
+      await windMoment(res);
+      if (res.kind !== 'lull') state.wind = res.wind;
+      progress = { phase: 'turns', turnIndex: 0, pendingRes: res };
+      saveGame(progress);
+    }
     const n = state.ships.length;
     if (res.kind !== 'lull') {
-      state.wind = res.wind;
-      for (let i = 0; i < n; i++) { const s = state.ships[(state.first + i) % n]; if (!s.finished) await turn(s); }
+      for (let i = progress.turnIndex; i < n; i++) {
+        const ship = state.ships[(state.first + i) % n];
+        if (!ship.finished) await turn(ship);
+        progress = { phase: 'turns', turnIndex: i + 1, pendingRes: res };
+        saveGame(progress);
+      }
     }
     do state.first = (state.first + 1) % n; while (state.ships[state.first].finished && state.ships.some(s => !s.finished));
+    progress = { phase: 'round', turnIndex: 0, pendingRes: null };
+    saveGame(progress);
   }
+  clearSavedGame();
   $('places').innerHTML = state.places.map(s => `<li>${s.name}${s.cpu ? ` <span class="tag">${t.cpu}</span>` : ''}</li>`).join('');
   $('end').style.display = '';
 }
@@ -320,7 +414,23 @@ $('go').onclick = () => { $('start').style.display = 'none'; $('menu').style.dis
 // back to the main menu, after asking; a reload is the cleanest reset of a running race
 $('menu').onclick = () => { $('leave').style.display = ''; };
 $('stay').onclick = () => { $('leave').style.display = 'none'; };
-$('leaveYes').onclick = () => location.reload();
+$('leaveYes').onclick = () => { clearSavedGame(); location.reload(); };
+const savedGame = loadGame();
+if (savedGame) {
+  pick.humans = savedGame.humans; pick.cpus = savedGame.cpus;
+  counts(); makeShips(pick.humans, pick.cpus);
+  savedGame.ships.forEach((saved, i) => {
+    const ship = state.ships[i];
+    Object.assign(ship, { start: saved.start, pos: saved.pos, x: saved.x, z: saved.z, passed: saved.passed, finished: saved.finished });
+    ship.boat.heading = saved.heading;
+  });
+  state.wind = savedGame.wind; state.first = savedGame.first;
+  state.places = savedGame.places.map(i => state.ships[i]);
+  shared.wind.value.set(...(state.wind ? flow(state.wind.dir) : [0, -1]));
+  shared.strength.value = state.wind ? (state.wind.strong ? 2 : 1) : 0.12;
+  $('start').style.display = 'none'; $('menu').style.display = '';
+  audio.start(); play(savedGame.progress);
+}
 setCam(new THREE.Vector3(5, 3, 34), new THREE.Vector3(10, 0, 28), 0.6);
 
 // ---------- render loop ----------
