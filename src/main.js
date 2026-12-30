@@ -102,6 +102,44 @@ function compass(wind) {
 
 // ---------- game state ----------
 const state = { ships: [], wind: null, first: 0, places: [], pick: null, moves: [], overview: false };
+let gameActive = false;
+let wakeLock = null;
+let wakeLockRequestPending = false;
+
+async function keepScreenAwake() {
+  gameActive = true;
+  if (!('wakeLock' in navigator) || document.hidden || wakeLock || wakeLockRequestPending) return;
+  wakeLockRequestPending = true;
+  try {
+    const sentinel = await navigator.wakeLock.request('screen');
+    if (!gameActive) {
+      await sentinel.release();
+      return;
+    }
+    sentinel.addEventListener('release', () => {
+      if (wakeLock === sentinel) wakeLock = null;
+    });
+    wakeLock = sentinel;
+  } catch (error) {
+    console.warn('Could not keep the screen awake.', error);
+  } finally {
+    wakeLockRequestPending = false;
+  }
+}
+
+async function letScreenSleep() {
+  gameActive = false;
+  const sentinel = wakeLock;
+  wakeLock = null;
+  if (sentinel) {
+    try {
+      await sentinel.release();
+    } catch (error) {
+      console.warn('Could not release the screen wake lock.', error);
+    }
+  }
+}
+
 const random = Math.random;
 const SAVE_KEY = 'sailing.activeGame';
 const directions = new Set(['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW']);
@@ -372,6 +410,7 @@ async function turn(ship) {
 }
 
 async function play(progress = { phase: 'round', turnIndex: 0, pendingRes: null }) {
+  keepScreenAwake();
   saveGame(progress);
   wholeLake(); await wait(1.5);
   while (state.ships.some(s => !s.finished)) {
@@ -405,6 +444,7 @@ async function play(progress = { phase: 'round', turnIndex: 0, pendingRes: null 
     saveGame(progress);
   }
   clearSavedGame();
+  letScreenSleep();
   $('places').innerHTML = state.places.map(s => `<li>${s.name}${s.cpu ? ` <span class="tag">${t.cpu}</span>` : ''}</li>`).join('');
   $('end').style.display = '';
 }
@@ -428,7 +468,7 @@ $('go').onclick = () => { $('start').style.display = 'none'; $('menu').style.dis
 // back to the main menu, after asking; a reload is the cleanest reset of a running race
 $('menu').onclick = () => { $('leave').style.display = ''; };
 $('stay').onclick = () => { $('leave').style.display = 'none'; };
-$('leaveYes').onclick = () => { clearSavedGame(); location.reload(); };
+$('leaveYes').onclick = () => { clearSavedGame(); letScreenSleep(); location.reload(); };
 const savedGame = loadGame();
 if (savedGame) {
   pick.humans = savedGame.humans; pick.cpus = savedGame.cpus;
@@ -481,7 +521,10 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 // In the background, the game freezes and the sound stops.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { renderer.setAnimationLoop(null); audio.pause(); }
-  else { last = performance.now() / 1000; quality.frames = quality.time = 0; quality.cooldown = 1; renderer.setAnimationLoop(loop); audio.resume(); }
+  else {
+    if (gameActive) keepScreenAwake();
+    last = performance.now() / 1000; quality.frames = quality.time = 0; quality.cooldown = 1; renderer.setAnimationLoop(loop); audio.resume();
+  }
 });
 
 window.sailing = { state, scene, camera, cam, shared, audio, quality, world, pick: i => state.pick && state.pick(state.moves.filter(m => m.legal)[i]),
