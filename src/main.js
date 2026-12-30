@@ -5,6 +5,7 @@ import { Boat } from './boat.js';
 import { Ambience } from './audio.js';
 import { Captain } from './ai.js';
 import { t, translatePage } from './i18n.js';
+import { Tutorial } from './tutorial.js';
 import { throwWind, movesFor, passesChannel, startDots, restartSquare, tightSpot, windShadow, flow } from './rules.js';
 
 const PLAYERS = [0xe63946, 0x1d7fe0, 0xffc300, 0x2a9d4b, 0x8e44ad, 0xf77f00].map((color, i) => [t.colors[i], color]);
@@ -62,17 +63,25 @@ function measure(dt) {
 
 // ---------- animation and camera ----------
 let skip = false, last = performance.now() / 1000, frame = 0, time = 0;
-const anims = [];
+const anims = [], frameHooks = [];
 /** Runs fn(k) with k going 0..1 over dur seconds; a tap makes it run faster. */
-const anim = (dur, fn) => new Promise(resolve => anims.push({ t: 0, dur, fn, resolve }));
+const anim = (dur, fn) => new Promise((resolve, reject) => anims.push({ t: 0, dur, fn, resolve, reject }));
+/** Thrown into everything awaiting an animation when cancelAnims() drops them. */
+const STOP = new Error('animation cancelled');
+const cancelAnims = () => { for (const a of anims.splice(0)) a.reject(STOP); };
 const wait = s => anim(s, () => {});
 const cam = { pos: new THREE.Vector3(12.5, 45, 30), look: new THREE.Vector3(12.5, 0, 16.5), follow: null, rate: 2.5 };
 const setCam = (pos, look, rate = 2.5) => { cam.follow = () => [pos, look]; cam.rate = rate; };
 
-/** Top-down view framing all points, tilted a little so the 3D still shows. */
-function topDown(points, rate = 2.5) {
+/**
+ * Top-down view framing all points, tilted a little so the 3D still shows.
+ * bottom: pixels at the bottom of the screen covered by a panel; the points are framed in the space above it.
+ */
+function topDown(points, rate = 2.5, bottom = 0) {
   const box = new THREE.Box3().setFromPoints(points).expandByScalar(1.2), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
-  const v = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), d = Math.max(s.z / 2 / v, s.x / 2 / v / camera.aspect, 6);
+  const f = Math.min(0.6, bottom / innerHeight), v = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const d = Math.max(s.z / 2 / v / (1 - f), s.x / 2 / v / camera.aspect, 6);
+  c.z += f * d * v;
   setCam(c.clone().add(new THREE.Vector3(0, d, d * 0.22)), c, rate);
 }
 const wholeLake = () => topDown([new THREE.Vector3(0, 0, 0), new THREE.Vector3(25, 0, 33)]);
@@ -282,7 +291,7 @@ let down = null;
 addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
 addEventListener('pointerup', e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 12 || e.target.closest('button')) return;
-  if (!state.pick) { if (anims.length) skip = true; return; }
+  if (!state.pick) { if (anims.length && !tutorial.active) skip = true; return; }
   ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1), camera);
   const hit = ray.ray.intersectPlane(ground, new THREE.Vector3()); if (!hit) return;
   // forgiving: take the nearest legal target within a square and a half of the tap
@@ -304,17 +313,22 @@ function frameMoves(ship, moves) {
 
 /** The wind changes. The camera stays put; sea, streaks, trees and sails turn to the new wind. */
 async function windMoment(res) {
-  const from = shared.wind.value.clone(), fromS = shared.strength.value;
-  const to = res.wind ? new THREE.Vector2(...flow(res.wind.dir)).normalize() : from.clone();
-  const toS = res.kind === 'lull' ? 0.12 : res.wind.strong ? 2 : 1;
-  const a0 = Math.atan2(from.y, from.x); let da = Math.atan2(to.y, to.x) - a0; da = Math.atan2(Math.sin(da), Math.cos(da));
-  shared.waveA.value.copy(shared.waveB.value); shared.waveB.value.copy(to); shared.mix.value = 0;
-  audio.setWind(toS);
   if (res.kind === 'lull') banner(t.lull, t.lullText, 2.2);
   else if (res.kind === 'same') banner(t.holds, t.holdsText(t.from[res.wind.dir], res.wind.strong), 2.2);
   else banner(res.wind.strong ? t.strongWind : t.turns, t.nowText(t.from[res.wind.dir], res.wind.strong), 2.2);
-  compass(res.wind);
-  await anim(2.2, k => {
+  await blowWind(res.kind === 'lull' ? null : res.wind);
+}
+
+/** Turns sea, streaks, trees, sails, sound and compass to a new wind over dur seconds; null is a lull. */
+async function blowWind(wind, dur = 2.2) {
+  const from = shared.wind.value.clone(), fromS = shared.strength.value;
+  const to = wind ? new THREE.Vector2(...flow(wind.dir)).normalize() : from.clone();
+  const toS = !wind ? 0.12 : wind.strong ? 2 : 1;
+  const a0 = Math.atan2(from.y, from.x); let da = Math.atan2(to.y, to.x) - a0; da = Math.atan2(Math.sin(da), Math.cos(da));
+  shared.waveA.value.copy(shared.waveB.value); shared.waveB.value.copy(to); shared.mix.value = 0;
+  audio.setWind(toS);
+  compass(wind);
+  await anim(dur, k => {
     const e = k * k * (3 - 2 * k), a = a0 + da * e;
     shared.wind.value.set(Math.cos(a), Math.sin(a)); shared.strength.value = fromS + (toS - fromS) * e; shared.mix.value = e;
   });
@@ -469,6 +483,37 @@ $('go').onclick = () => { $('start').style.display = 'none'; $('menu').style.dis
 $('menu').onclick = () => { $('leave').style.display = ''; };
 $('stay').onclick = () => { $('leave').style.display = 'none'; };
 $('leaveYes').onclick = () => { clearSavedGame(); letScreenSleep(); location.reload(); };
+// the tutorial plays its lessons with the game's own world, boats, markers and cameras
+const tutorial = new Tutorial({
+  grid, world, shared, state, captain, camera, cam, frameHooks, STOP,
+  anim, wait, cancelAnims, setCam, topDown, center, showMarkers, markers, flash, sail, crash, blowWind, banner, who,
+  /**
+   * Puts ships on squares, one boat per entry in seat order, e.g. [{ pos: [12, 21], start: [7, 31], passed: false, heading: 0 }].
+   * start (where a crash restarts it) defaults to pos; heading 0 faces north.
+   */
+  ships(list) {
+    if (state.ships.length !== list.length) makeShips(list.length, 0);
+    list.forEach(({ pos, start = pos, passed = false, heading = 0 }, i) => {
+      const ship = state.ships[i];
+      Object.assign(ship, { pos, start, x: pos[0] + 0.5, z: pos[1] + 0.5, passed, finished: false, cpu: false });
+      Object.assign(ship.boat, { heading, heel: 0, sink: 0, luffing: false });
+    });
+    return state.ships;
+  },
+  /** Back to the plain HUD: no current ship, no banner. */
+  hudReset() {
+    $('whoName').textContent = t.title; $('whoDot').style.background = ''; $('whoTag').style.display = 'none';
+    clearTimeout(bannerTimer); $('banner').classList.remove('show');
+  },
+  close() {
+    makeShips(pick.humans, pick.cpus); state.wind = null; compass(null); blowWind({ dir: 'N', strong: false }, 0.01);
+    this.hudReset();
+    cam.pos.set(12.5, 45, 30); cam.look.set(12.5, 0, 16.5);
+    setCam(new THREE.Vector3(5, 3, 34), new THREE.Vector3(10, 0, 28), 0.6);
+    $('start').style.display = '';
+  },
+});
+$('learn').onclick = () => { $('start').style.display = 'none'; audio.start(); tutorial.open(); };
 const savedGame = loadGame();
 if (savedGame) {
   pick.humans = savedGame.humans; pick.cpus = savedGame.cpus;
@@ -503,7 +548,8 @@ function loop() {
   let ground = 0;
   for (const [ox, oz] of [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) ground = Math.max(ground, world.heightAt(cam.pos.x + ox, cam.pos.z + oz));
   cam.pos.y = Math.max(cam.pos.y, ground + 0.7);
-  camera.position.copy(cam.pos); camera.lookAt(cam.look);
+  camera.position.copy(cam.pos); camera.lookAt(cam.look); camera.updateMatrixWorld();
+  for (const f of frameHooks) f(dt);
   for (const s of state.ships) {
     s.boat.trim(shared.wind.value, s.boat.luffing ? 0.1 : shared.strength.value, time, dt);
     s.boat.place(s.x, s.z, waveHeight(s.x, s.z, time), time);

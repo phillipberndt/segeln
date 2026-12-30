@@ -54,6 +54,42 @@
   .card .row2 { display: flex; gap: 10px; } .card .row2 button { flex: 1; }
   .card button.plain { padding: 14px; border: 2px solid #cfe3f1; border-radius: 16px; background: #fff; color: #0d4f7d; font-size: 18px; font-weight: 700; }
   .card ol { text-align: left; font-size: 18px; color: #123; padding-left: 26px; }
+  .card button.wide { width: 100%; margin-top: 10px; font-size: 17px; }
+  /* tutorial: a lesson panel at the bottom, labels over the lake */
+  .lesson { position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(520px, calc(100% - 24px)); box-sizing: border-box;
+    padding: 18px 18px 14px; border-radius: 24px; background: rgba(255,255,255,.95); box-shadow: 0 14px 40px rgba(0,30,70,.3); color: #123; animation: rise .4s cubic-bezier(.3,1.4,.5,1); }
+  @keyframes rise { from { transform: translate(-50%, 30px); opacity: 0; } }
+  .lesson h2 { margin: 0 34px 6px 0; font-size: 22px; color: #0d4f7d; }
+  .lesson .text { margin: 0; font-size: 15.5px; line-height: 1.42; color: #345; }
+  .lesson .x { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: #eef5fa; display: grid; place-items: center; }
+  .lesson .art:not(:empty) { margin-top: 12px; display: flex; align-items: center; gap: 12px; min-height: 44px; }
+  .lesson .caption { flex: 1; font-weight: 700; color: #0d4f7d; font-size: 15.5px; }
+  .lesson .dice { display: flex; gap: 8px; }
+  .lesson .die { width: 42px; height: 42px; border-radius: 10px; background: #fff; border: 3px solid #cfe3f1; box-shadow: 0 3px 0 #b5cfe2; display: grid; place-items: center;
+    font-size: 21px; font-weight: 800; color: #0d4f7d; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+  .lesson .die.blank { color: transparent; }
+  .lesson .die.rolling { animation: tumble .18s linear infinite; }
+  @keyframes tumble { 0% { transform: rotate(0) translateY(0); } 50% { transform: rotate(14deg) translateY(-6px); } 100% { transform: rotate(0) translateY(0); } }
+  .lesson nav { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+  .lesson nav button { flex: none; padding: 11px 16px; border-radius: 14px; font-size: 16px; font-weight: 800; }
+  .lesson nav .back { border: 2px solid #cfe3f1; background: #fff; color: #0d4f7d; }
+  .lesson nav .back:disabled { opacity: .35; }
+  .lesson nav .next { border: 0; background: linear-gradient(#ffb02e, #f77f00); color: #fff; box-shadow: 0 4px 0 #c65f00; min-width: 96px; }
+  .lesson .dots { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 4px; }
+  .lesson .dots i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #cfe3f1; transition: .3s; }
+  .lesson .dots i.on { width: 16px; border-radius: 4px; background: #1d7fe0; }
+  .tlayer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .tl { position: absolute; left: 0; top: 0; margin-top: -8px; padding: 4px 10px; border-radius: 10px; background: rgba(255,255,255,.94); color: #0d4f7d; font-size: 13px; font-weight: 800;
+    white-space: nowrap; box-shadow: 0 3px 10px rgba(0,40,80,.22); }
+  .tl::after { content: ''; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: rgba(255,255,255,.94); }
+  .tl.num { min-width: 12px; text-align: center; font-size: 15px; padding: 3px 8px; }
+  .tl.off { opacity: .7; color: #6a8499; }
+  .tl.bad { background: #e63946; color: #fff; } .tl.bad::after { border-top-color: #e63946; }
+  .tl.gold { background: #ffc93c; color: #5a3d00; } .tl.gold::after { border-top-color: #ffc93c; }
+  .tl.tap { background: #1d7fe0; color: #fff; animation: nudge 1s ease-in-out infinite; } .tl.tap::after { border-top-color: #1d7fe0; }
+  @keyframes nudge { 50% { margin-top: -14px; } }
+  .compass.glow { animation: glow 1.2s ease-in-out infinite; }
+  @keyframes glow { 50% { box-shadow: 0 0 0 7px rgba(255,201,60,.75), 0 4px 14px rgba(0,40,80,.18); } }
 </style>
 </head>
 <body>
@@ -82,6 +118,7 @@
   <div class="label" data-t="players"></div><div class="row" id="humans"></div>
   <div class="label" data-t="cpus"></div><div class="row" id="cpus"></div>
   <button class="go" id="go" data-t="setSail"></button>
+  <button class="plain wide" id="learn" data-t="howTo"></button>
 </div></div>
 <div class="overlay" id="leave" style="display:none"><div class="card"><h1 data-t="leaveTitle" style="font-size:28px"></h1><p data-t="leaveText"></p>
   <div class="row2"><button class="plain" id="stay" data-t="stay"></button><button class="go" id="leaveYes" data-t="leaveYes"></button></div></div></div>
